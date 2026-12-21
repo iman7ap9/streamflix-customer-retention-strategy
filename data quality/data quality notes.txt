@@ -1,0 +1,31 @@
+#data quality structures
+
+#Ms. Excel
+
+# counting blanks
+=COUNTBLANK(subscription_churn!A$2:A$20001)
+
+# data type checks (1= number, 2= text)
+=TYPE(subscription_churn!A$2:A$20001)
+
+#minimum
+=MIN(subscription_churn!E$2:E$20001)
+
+#maximum
+=MAX(subscription_churn!E$2:E$20001)
+
+#Helping columns
+tenure_bin =IFS(E2=0, "0m", E2<=3, "1-3m", E2<=6, "4-6m", E2<=12, "7-12m", E2<=24, "13-24m", TRUE, "25m+")
+login_bin =IFS(L2<=1, "0-1d", L2<=3, "2-3d", L2<=7, "4-7d", L2<=14, "8-14d", TRUE, "15d+")
+net_monthly_usd =[@[monthly_price_usd]]*(1-[@[discount_pct]]/100)
+future_ltv_usd =[@[lifetime_value_usd]]-([@[tenure_months]]*[@[net_monthly_usd]])
+risk_score =IF([@contract]="Monthly", 2, 0) +IF([@[recent_price_increase]]=1, 2, 0) +IF([@[tenure_months]]<=6, 2, IF([@[tenure_months]]<=24, 1, 0)) +IF([@autopay]=0, 1, 0)
+churn_pred =IF([@[risk_score]]>=5, 1, 0)
+
+
+#SQL
+
+#count uniques
+SELECT COUNT(DISTINCT column_name) 
+FROM subscription_churn;
+

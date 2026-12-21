@@ -1,0 +1,215 @@
+-- Analysis StreamFlix SQL --
+
+
+-- Overall Discount ROI Summary --
+
+WITH base_metrics AS (
+    SELECT
+        discount_pct,
+        COUNT(*) AS subscribers,
+        ROUND(AVG(churned_90d) * 100, 2) AS churn_rate_pct,
+        ROUND(AVG(monthly_price_usd * (1 - discount_pct / 100.0)), 2) AS avg_net_monthly_usd,
+        ROUND(AVG(lifetime_value_usd), 2) AS avg_total_ltv_usd,
+        ROUND(AVG(
+            lifetime_value_usd - (tenure_months * monthly_price_usd * (1 - discount_pct / 100.0))
+        ), 2) AS avg_future_ltv_usd
+    FROM subscription_churn
+    GROUP BY discount_pct
+),
+baseline AS (
+    SELECT
+        churn_rate_pct AS base_churn_pct,
+        avg_total_ltv_usd AS base_total_ltv,
+        avg_future_ltv_usd AS base_future_ltv
+    FROM base_metrics
+    WHERE discount_pct = 0
+)
+SELECT
+    m.discount_pct,
+    m.subscribers,
+    m.churn_rate_pct,
+    ROUND(m.churn_rate_pct - b.base_churn_pct, 2) AS churn_diff_pp,
+    m.avg_net_monthly_usd,
+    m.avg_total_ltv_usd,
+    ROUND(m.avg_total_ltv_usd - b.base_total_ltv, 2) AS net_total_ltv_diff_usd,
+    m.avg_future_ltv_usd,
+    ROUND(m.avg_future_ltv_usd - b.base_future_ltv, 2) AS net_future_ltv_diff_usd
+FROM base_metrics m
+CROSS JOIN baseline b
+ORDER BY m.discount_pct;
+
+
+-- Segmented Discount ROI (Finding Where Discounts Do Pay Off) --
+
+WITH segment_metrics AS (
+    SELECT
+        recent_price_increase,
+        contract,
+        discount_pct,
+        COUNT(*) AS subscribers,
+        ROUND(AVG(churned_90d) * 100, 2) AS churn_rate_pct,
+        ROUND(AVG(
+            lifetime_value_usd - (tenure_months * monthly_price_usd * (1 - discount_pct / 100.0))
+        ), 2) AS avg_future_ltv_usd
+    FROM subscription_churn
+    GROUP BY recent_price_increase, contract, discount_pct
+)
+SELECT
+    s.recent_price_increase,
+    s.contract,
+    s.discount_pct,
+    s.subscribers,
+    s.churn_rate_pct,
+    s.avg_future_ltv_usd,
+    ROUND(s.avg_future_ltv_usd - b.avg_future_ltv_usd, 2) AS future_ltv_gain_vs_0pct
+FROM segment_metrics s
+JOIN segment_metrics b
+    ON s.recent_price_increase = b.recent_price_increase
+    AND s.contract = b.contract
+    AND b.discount_pct = 0
+ORDER BY s.recent_price_increase DESC, s.contract, s.discount_pct;
+
+
+
+-- Churn Hazard & Implied Survival by Tenure Bucket --
+
+WITH tenure_grouped AS (
+    SELECT
+        CASE
+            WHEN tenure_months = 0 THEN 1
+            WHEN tenure_months BETWEEN 1 AND 3 THEN 2
+            WHEN tenure_months BETWEEN 4 AND 6 THEN 3
+            WHEN tenure_months BETWEEN 7 AND 12 THEN 4
+            WHEN tenure_months BETWEEN 13 AND 24 THEN 5
+            WHEN tenure_months BETWEEN 25 AND 36 THEN 6
+            ELSE 7
+        END AS bucket_order,
+        CASE
+            WHEN tenure_months = 0 THEN '0m'
+            WHEN tenure_months BETWEEN 1 AND 3 THEN '1-3m'
+            WHEN tenure_months BETWEEN 4 AND 6 THEN '4-6m'
+            WHEN tenure_months BETWEEN 7 AND 12 THEN '7-12m'
+            WHEN tenure_months BETWEEN 13 AND 24 THEN '13-24m'
+            WHEN tenure_months BETWEEN 25 AND 36 THEN '25-36m'
+            ELSE '37m+'
+        END AS tenure_bucket,
+        COUNT(*) AS subscribers,
+        SUM(churned_90d) AS churned_count,
+        ROUND(AVG(churned_90d) * 100, 2) AS churn_hazard_pct,
+        ROUND(AVG(avg_weekly_hours), 2) AS avg_weekly_hrs,
+        ROUND(AVG(days_since_last_login), 2) AS avg_days_inactive
+    FROM subscription_churn
+    GROUP BY bucket_order, tenure_bucket
+)
+SELECT
+    tenure_bucket,
+    subscribers,
+    churned_count,
+    churn_hazard_pct,
+    ROUND((100.0 - churn_hazard_pct), 2) AS period_retention_pct,
+    avg_weekly_hrs,
+    avg_days_inactive,
+    ROUND(
+        EXP(SUM(LN(GREATEST((100.0 - churn_hazard_pct) / 100.0, 0.0001))) OVER (ORDER BY bucket_order)) * 100,
+        2
+    ) AS cumulative_survival_index_pct
+FROM tenure_grouped
+ORDER BY bucket_order;
+
+
+-- Risk-Tier --
+
+SELECT
+    CASE
+        WHEN tenure_months <= 6 THEN '0-6m'
+        WHEN tenure_months <= 24 THEN '7-24m'
+        ELSE '25m+'
+    END AS tenure_band,
+    contract,
+    recent_price_increase,
+    autopay,
+    COUNT(*) AS subscribers,
+    SUM(churned_90d) AS churned_users,
+    ROUND(AVG(churned_90d) * 100, 2) AS churn_rate_pct,
+    ROUND(AVG(avg_weekly_hours), 2) AS avg_weekly_hrs,
+    ROUND(AVG(days_since_last_login), 2) AS avg_days_inactive,
+    ROUND(AVG(nps_score), 2) AS avg_nps
+FROM subscription_churn
+GROUP BY
+    CASE
+        WHEN tenure_months <= 6 THEN '0-6m'
+        WHEN tenure_months <= 24 THEN '7-24m'
+        ELSE '25m+'
+    END,
+    contract,
+    recent_price_increase,
+    autopay
+ORDER BY churn_rate_pct DESC;
+
+
+-- Regression SQL --
+
+
+-- Overall LTV Distribution & Skewness Check --
+
+SELECT
+    COUNT(*) AS total_subscribers,
+    ROUND(MIN(lifetime_value_usd), 2) AS min_ltv,
+    ROUND(AVG(lifetime_value_usd), 2) AS mean_ltv,
+    ROUND(STDDEV(lifetime_value_usd), 2) AS stddev_ltv,
+    ROUND(MAX(lifetime_value_usd), 2) AS max_ltv
+FROM subscription_churn;
+
+
+
+-- Primary LTV Drivers (contract, plan, tenure_band, and churned_90d) --
+
+SELECT
+    contract,
+    plan,
+    CASE
+        WHEN tenure_months <= 6 THEN '0-6m'
+        WHEN tenure_months <= 24 THEN '7-24m'
+        ELSE '25m+'
+    END AS tenure_band,
+    churned_90d,
+    COUNT(*) AS subscribers,
+    ROUND(AVG(monthly_price_usd), 2) AS avg_monthly_price,
+    ROUND(AVG(discount_pct), 2) AS avg_discount_pct,
+    ROUND(AVG(lifetime_value_usd), 2) AS avg_ltv_usd,
+    ROUND(STDDEV(lifetime_value_usd), 2) AS stddev_ltv_usd
+FROM subscription_churn
+GROUP BY
+    contract,
+    plan,
+    CASE
+        WHEN tenure_months <= 6 THEN '0-6m'
+        WHEN tenure_months <= 24 THEN '7-24m'
+        ELSE '25m+'
+    END,
+    churned_90d
+ORDER BY avg_ltv_usd DESC;
+
+
+-- Export a Row-Level Regression Dataset for Excel --
+
+SELECT
+    tenure_months,
+    monthly_price_usd,
+    (tenure_months * monthly_price_usd) AS tenure_x_price,
+    discount_pct,
+    IF(contract = 'Annual', 1, 0) AS is_annual,
+    autopay,
+    recent_price_increase,
+    avg_weekly_hours,
+    days_since_last_login,
+    nps_score,
+    lifetime_value_usd
+FROM subscription_churn
+ORDER BY RAND(42)
+LIMIT 2000;
+
+
+
+
+

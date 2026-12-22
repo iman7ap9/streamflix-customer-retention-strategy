@@ -22,11 +22,11 @@ StreamFlix, a subscription-based online streaming service with 20,000 active sub
 * **Tableau** (interactive dashboard)
 
 ## Methodology & Analytical Workstreams
-### Workstream A: Cohort Survival & Behavioral Friction Analysis
+### A. Cohort Survival & Behavioral Friction Analysis
 * Segmented all **20,000 subscribers** across tenure bands (`0–6m`, `7–24m`, `25m+`), contract type (`Monthly` vs. `Annual`), `autopay` status, and `recent_price_increase`.
 * Quantified baseline 90-day survival rates and isolated compound friction segments where churn hazard spikes.
 
-### Workstream B: Rule-Based Churn Classification & Threshold Tuning (`churned_90d`)
+### B. Rule-Based Churn Classification & Threshold Tuning (`churned_90d`)
 * Engineered an interpretable `0–7` **Churn Risk Score** in SQL and Excel using pre-window behavioral and billing friction flags:
   * `Monthly` contract = **+2 pts**
   * `recent_price_increase = 1` = **+2 pts**
@@ -34,10 +34,10 @@ StreamFlix, a subscription-based online streaming service with 20,000 active sub
   * `autopay = 0` = **+1 pt**
 * Evaluated confusion matrices (`TP`, `FP`, `FN`, `TN`), **Precision**, **Recall**, and **Accuracy** across cutoffs (`>= 4`, `>= 5`, `>= 6`) to identify the optimal operational operating point.
 
-### Workstream C: Retention Policy ROI & Uplift Segmentation
+### C. Retention Policy ROI & Uplift Segmentation
 * Evaluated net retention economics across tenure and price-sensitivity cohorts to separate **Persuadables** (high-uplift win-back candidates) from **Sure Things** (retained without incentives) and **Lost Causes**.
 
-### Workstream D: Multiple Linear Regression for `lifetime_value_usd`
+### D. Multiple Linear Regression for `lifetime_value_usd`
 * Trained a 10-predictor OLS regression model across all **20,000 subscribers** using strictly **pre-outcome features** (excluding post-window `churned_90d` to prevent target leakage), including a multiplicative interaction term (`tenure_x_price = tenure_months * monthly_price_usd`).
 * Validated model calibration using **$R^2$**, **Adjusted $R^2$**, **Mean Absolute Error (`MAE`)**, and **Root Mean Squared Error (`RMSE`)**.
 

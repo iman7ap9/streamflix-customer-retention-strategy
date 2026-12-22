@@ -44,7 +44,7 @@ StreamFlix, a subscription-based online streaming service with 20,000 active sub
 ## Repository Structure
 ```text
 ├── data quality/cleaned dataset          # subscibtion_churn.csv
-├── data process/Exploratory Data Analysis       # EDA Excel (xlsx), Analysis StreamFlix SQL (.txt)
-├── data process/regression excel       # r_subscribtion_churn (xlsx)
+├── data process/Exploratory Data Analysis       # EDA Excel (.xlsx), Analysis StreamFlix SQL (.txt)
+├── data process/regression excel       # r_subscribtion_churn (.xlsx)
 ├── tableau dashboard/        # dashboard link
 └── README.md      # Project documentation
